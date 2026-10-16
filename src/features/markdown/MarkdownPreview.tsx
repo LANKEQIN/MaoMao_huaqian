@@ -16,6 +16,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Components, ExtraProps } from "react-markdown";
 import "katex/dist/katex.min.css";
+import rehypeHighlight from "./rehypeHighlight";
 import rehypeTaskLists from "./rehypeTaskLists";
 import { resolveMarkdownImageSrc } from "./imageSrc";
 import { htmlPlugins, remarkPlugins } from "./markdownPlugins";
@@ -93,7 +94,7 @@ const TaskListContext = createContext<((offset: number, checked: boolean) => voi
   undefined,
 );
 
-const rehypePluginsDefault = [rehypeKatex, rehypeSlug, rehypeTaskLists];
+const rehypePluginsDefault = [rehypeHighlight, rehypeKatex, rehypeSlug, rehypeTaskLists];
 const rehypePluginsWithHtml = [...htmlPlugins, ...rehypePluginsDefault];
 const rehypePluginsWithLocations = [rehypeSourceLocations, ...rehypePluginsDefault];
 const rehypeHtmlWithLocations = [...htmlPlugins, ...rehypePluginsWithLocations];
