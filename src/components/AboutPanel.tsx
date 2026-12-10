@@ -2,7 +2,6 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { UpdateSettingsSection } from "../features/update/UpdateSettingsSection";
 import contributorsData from "../generated/contributors.json";
 import { getTips, parseTip } from "../locales/tips";
 
@@ -83,7 +82,7 @@ export function AboutPanel({ onClose }: AboutPanelProps) {
       <div className="flex-1 overflow-y-auto scrollbar-hidden px-4 py-4 space-y-5">
         <section className="space-y-1.5">
           <h3 className="text-[20px] font-serif font-medium text-ink-soft">
-            {t("about.productName", { defaultValue: "花笺" })}
+            {t("about.productName", { defaultValue: "猫猫花笺" })}
           </h3>
           <p className="text-[11px] text-ink-ghost font-body">
             {t("about.summary", { defaultValue: "轻量、优雅、现代化的本地便签工具" })}
@@ -100,13 +99,11 @@ export function AboutPanel({ onClose }: AboutPanelProps) {
           )}
         </section>
 
-        <UpdateSettingsSection mode="checkOnly" />
-
         <div className="space-y-2">
           <section className="space-y-1 py-2 border-y border-paper-deep/25">
             <button
               type="button"
-              onClick={() => void openUrl("https://github.com/Achilng/floral-notepaper")}
+              onClick={() => void openUrl("https://github.com/LANKEQIN/MaoMao_huaqian")}
               className="w-full h-8 px-1 flex items-center justify-between text-[11px] text-ink-faint hover:text-bamboo cursor-pointer transition-colors"
             >
               <span className="inline-flex items-center gap-1.5">

@@ -395,7 +395,7 @@ fn flush_attached_console_stdout() {
 fn print_cli_version() {
     let _ = writeln!(
         std::io::stdout(),
-        "floral-notepaper {}",
+        "maomao-huajian {}",
         env!("CARGO_PKG_VERSION")
     );
     flush_attached_console_stdout();
@@ -404,7 +404,7 @@ fn print_cli_version() {
 fn print_cli_help() {
     let _ = writeln!(
         std::io::stdout(),
-        "floral-notepaper {}\nFloral Notepaper - lightweight local note app\n\nUSAGE:\n    floral-notepaper [OPTIONS]\n\nOPTIONS:\n    -V, --version\n            Print version\n    -h, --help\n            Print help",
+        "maomao-huajian {}\nMaoMao Huajian - lightweight local note app\n\nUSAGE:\n    maomao-huajian [OPTIONS]\n\nOPTIONS:\n    -V, --version\n            Print version\n    -h, --help\n            Print help",
         env!("CARGO_PKG_VERSION"),
     );
     flush_attached_console_stdout();
@@ -453,16 +453,6 @@ pub fn run() {
                 let _ = scope.allow_directory(data.join("images"), true);
                 let _ = scope.allow_directory(data.join("backgrounds"), true);
             }
-            let updater_state = updater::UpdaterState::new(app.package_info().version.to_string());
-            if let Err(error) = updater_state.initialize() {
-                eprintln!("failed to initialize updater infrastructure: {error}");
-            }
-            app.manage(updater_state);
-            // MSIX installs are updated by the Microsoft Store; the scheduler
-            // must never drive in-app updates against a read-only package.
-            if !updater::platform::has_package_identity() {
-                updater::start_auto_check_scheduler(app.handle().clone());
-            }
             desktop::setup_desktop(app)?;
             Ok(())
         })
@@ -501,17 +491,6 @@ pub fn run() {
             open_tile_window,
             toggle_tile_window,
             open_note_in_editor,
-            updater::commands::update_status,
-            updater::commands::update_settings_get,
-            updater::commands::update_settings_save,
-            updater::commands::update_mirror_chyan_cdk_set,
-            updater::commands::update_mirror_chyan_cdk_clear,
-            updater::commands::update_mirror_chyan_cdk_get,
-            updater::commands::update_check,
-            updater::commands::update_download,
-            updater::commands::update_install,
-            updater::commands::update_install_prepare_report,
-            updater::commands::update_cancel,
             take_startup_file
         ])
         .build(tauri::generate_context!())

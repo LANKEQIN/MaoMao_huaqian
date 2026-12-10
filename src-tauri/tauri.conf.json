@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "花笺",
+  "productName": "猫猫花笺",
   "version": "1.2.0",
-  "identifier": "com.floral-notepaper.app",
+  "identifier": "com.maomao-huajian.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "taskkill /F /IM floral-notepaper.exe 2>nul & taskkill /F /IM 花笺.exe 2>nul & npm run build",
+    "beforeBuildCommand": "taskkill /F /IM maomao-huajian.exe 2>nul & taskkill /F /IM 猫猫花笺.exe 2>nul & npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "花笺",
+        "title": "猫猫花笺",
         "width": 1180,
         "height": 760,
         "minWidth": 900,
