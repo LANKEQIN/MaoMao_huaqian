@@ -72,6 +72,7 @@ import {
   readExternalFile,
   renameCategory,
   saveExternalFile,
+  setNotePinned,
   updateNote,
 } from "../features/notes/api";
 import { cleanUnusedImages, saveImageFromPath } from "../features/images/api";
@@ -531,7 +532,10 @@ export function MainWindow({
     () => notes.find((note) => note.id === noteMenu?.noteId) ?? null,
     [noteMenu?.noteId, notes],
   );
-  const noteContextMenuItems = useMemo(() => getNoteContextMenuItems(t), [t]);
+  const noteContextMenuItems = useMemo(
+    () => getNoteContextMenuItems(t, noteMenuTarget?.pinned),
+    [t, noteMenuTarget?.pinned],
+  );
   const saveStateLabel = useMemo<Record<SaveState, string>>(
     () => ({
       idle: t("main.statusBar.saveState.idle", { defaultValue: "未选择" }),
@@ -736,6 +740,24 @@ export function MainWindow({
             <span key={index}>{part.text}</span>
           ),
         );
+
+  // 置顶笔记标题前的图钉角标
+  const renderPinBadge = (note: NoteMetadata) =>
+    note.pinned ? (
+      <svg
+        aria-label={t("noteMenu.pinBadge", { defaultValue: "已置顶" })}
+        className="inline-block w-[11px] h-[11px] mr-1 align-[-1px] shrink-0 text-bamboo/80"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 17v5" />
+        <path d="M9 3h6l-.75 6.5 3.75 3v2H6v-2l3.75-3L9 3z" />
+      </svg>
+    ) : null;
 
   // 打字时输入框优先响应：预览渲染与字数/字节统计使用延迟值，
   // 连续输入期间 React 会自动合并这些重计算，停顿时再追上
@@ -1667,6 +1689,12 @@ export function MainWindow({
       return;
     }
 
+    if (action === "pin") {
+      setNoteMenuClosing(true);
+      void handleTogglePinNote(note);
+      return;
+    }
+
     if (action === "move") {
       setNoteMenuMode("move");
       return;
@@ -1674,6 +1702,15 @@ export function MainWindow({
 
     setNoteMenuClosing(true);
     void handleDeleteNote(note.id);
+  };
+
+  const handleTogglePinNote = async (note: NoteMetadata) => {
+    try {
+      await setNotePinned(note.id, !note.pinned);
+      await refreshNotes();
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    }
   };
 
   const handleMoveNote = async (noteId: string, targetCategory: string) => {
@@ -2895,6 +2932,8 @@ export function MainWindow({
                                       isSelected ? "text-bamboo" : "text-ink-soft"
                                     }`}
                                   >
+                                    {renderPinBadge(note)}
+                                    {renderPinBadge(note)}
                                     {renderHighlighted(getDisplayTitle(note, t))}
                                   </span>
                                   <span className="text-[10px] text-ink-ghost font-mono tabular-nums shrink-0">

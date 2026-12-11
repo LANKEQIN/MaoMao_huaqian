@@ -7,6 +7,8 @@ export interface NoteMetadata {
   updatedAt: string;
   wordCount: number;
   preview: string;
+  /** 置顶笔记：在其所属分类内始终排在最前 */
+  pinned: boolean;
 }
 
 export interface Note extends Omit<NoteMetadata, "preview"> {

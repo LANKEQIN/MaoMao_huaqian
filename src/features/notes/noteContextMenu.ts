@@ -1,6 +1,6 @@
 import { t, type TFunction } from "i18next";
 
-export type NoteContextMenuAction = "export" | "move" | "delete";
+export type NoteContextMenuAction = "pin" | "export" | "move" | "delete";
 
 export interface NoteContextMenuItem {
   action: NoteContextMenuAction;
@@ -8,8 +8,18 @@ export interface NoteContextMenuItem {
   tone?: "danger";
 }
 
-export function getNoteContextMenuItems(translate: TFunction = t): NoteContextMenuItem[] {
+/** `pinned` 为目标笔记当前的置顶状态，决定菜单项显示「置顶」还是「取消置顶」 */
+export function getNoteContextMenuItems(
+  translate: TFunction = t,
+  pinned = false,
+): NoteContextMenuItem[] {
   return [
+    {
+      action: "pin",
+      label: pinned
+        ? translate("noteMenu.unpin", { defaultValue: "取消置顶" })
+        : translate("noteMenu.pin", { defaultValue: "置顶笔记" }),
+    },
     {
       action: "export",
       label: translate("noteMenu.export", { defaultValue: "导出 Markdown" }),

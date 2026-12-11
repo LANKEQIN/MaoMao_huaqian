@@ -47,6 +47,10 @@ export function moveNoteCategory(id: string, category: string): Promise<NoteMeta
   return invoke("notes_move_category", { id, category });
 }
 
+export function setNotePinned(id: string, pinned: boolean): Promise<NoteMetadata> {
+  return invoke("notes_set_pinned", { id, pinned });
+}
+
 export function listCategories(): Promise<string[]> {
   return invoke("categories_list");
 }

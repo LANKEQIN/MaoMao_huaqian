@@ -174,7 +174,10 @@
   "noteMenu": {
     "delete": "删除笔记",
     "export": "导出 Markdown",
-    "moveToCategory": "移动到分类…"
+    "moveToCategory": "移动到分类…",
+    "pin": "置顶笔记",
+    "pinBadge": "已置顶",
+    "unpin": "取消置顶"
   },
   "notepad": {
     "button": {

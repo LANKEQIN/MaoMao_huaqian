@@ -146,6 +146,13 @@ fn notes_move_category(
 }
 
 #[tauri::command]
+fn notes_set_pinned(app: AppHandle, id: String, pinned: bool) -> Result<NoteMetadata, AppError> {
+    let result = default_store()?.set_note_pinned(&id, pinned)?;
+    let _ = app.emit("notes-changed", ());
+    Ok(result)
+}
+
+#[tauri::command]
 fn images_save(request: tauri::ipc::Request<'_>) -> Result<String, AppError> {
     // 前端以 raw payload 直传图片字节流（noteId / 扩展名走 headers），
     // 避免二进制经 JSON 数字数组序列化的巨大内存与耗时开销
@@ -469,6 +476,7 @@ pub fn run() {
             notes_import_markdown,
             notes_export_markdown,
             notes_move_category,
+            notes_set_pinned,
             read_external_file,
             save_external_file,
             get_file_modified_time,

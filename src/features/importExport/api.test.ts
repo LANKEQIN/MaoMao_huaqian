@@ -33,6 +33,7 @@ describe("importExport api", () => {
       updatedAt: "2026-04-28T00:00:00Z",
       wordCount: 4,
       content: "# 标题\n正文",
+      pinned: false,
     });
 
     const note = await importMarkdownNote();

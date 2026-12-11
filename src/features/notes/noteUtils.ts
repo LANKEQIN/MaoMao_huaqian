@@ -36,6 +36,7 @@ export function metadataFromNote(note: Note): NoteMetadata {
     updatedAt: note.updatedAt,
     wordCount: note.wordCount,
     preview: buildPreview(note.content),
+    pinned: note.pinned,
   };
 }
 
@@ -48,6 +49,7 @@ export interface CategoryGroup {
 /**
  * 按分类分组。`customOrder` 为用户拖动排好的分类顺序：在其中的分类按该顺序排列，
  * 不在其中的（例如新建的）排在后面并保持默认规则；未分类组始终在最后。
+ * 分类内：置顶笔记排在最前，其余按更新时间倒序。
  */
 export function groupNotesByCategory(
   notes: NoteMetadata[],
@@ -72,7 +74,10 @@ export function groupNotesByCategory(
 
   const result: CategoryGroup[] = [];
   for (const [category, categoryNotes] of groups) {
-    categoryNotes.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    // 置顶笔记在前，其余按更新时间倒序
+    categoryNotes.sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
+    );
     result.push({
       category,
       notes: categoryNotes,

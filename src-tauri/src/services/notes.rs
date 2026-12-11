@@ -118,6 +118,8 @@ pub struct NoteMetadata {
     pub updated_at: DateTime<Utc>,
     pub word_count: usize,
     pub preview: String,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -132,6 +134,8 @@ pub struct Note {
     pub updated_at: DateTime<Utc>,
     pub word_count: usize,
     pub content: String,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -745,7 +749,12 @@ impl NoteStore {
             self.note_path_in_category(&note.file_name, &note.category)
                 .exists()
         });
-        metadata.sort_by_key(|note| std::cmp::Reverse(note.updated_at));
+        // 置顶笔记在前，其余按更新时间倒序
+        metadata.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then(b.updated_at.cmp(&a.updated_at))
+        });
         Ok(metadata)
     }
 
@@ -764,6 +773,7 @@ impl NoteStore {
             updated_at: metadata.updated_at,
             word_count: metadata.word_count,
             content,
+            pinned: metadata.pinned,
         })
     }
 
@@ -787,6 +797,7 @@ impl NoteStore {
             updated_at: now,
             word_count,
             preview: preview(&request.content),
+            pinned: false,
         };
 
         fs::write(&note_path, &request.content)?;
@@ -803,6 +814,7 @@ impl NoteStore {
             updated_at: now,
             word_count,
             content: request.content,
+            pinned: false,
         })
     }
 
@@ -847,6 +859,7 @@ impl NoteStore {
             updated_at: note.updated_at,
             word_count: note.word_count,
             content: request.content,
+            pinned: note.pinned,
         };
 
         self.save_metadata(&metadata_file)?;
@@ -1122,6 +1135,21 @@ impl NoteStore {
         }
 
         note.category = new_category.to_string();
+        let result = note.clone();
+        self.save_metadata(&metadata_file)?;
+        Ok(result)
+    }
+
+    pub fn set_note_pinned(&self, id: &str, pinned: bool) -> Result<NoteMetadata, AppError> {
+        self.ensure_storage()?;
+        let mut metadata_file = self.load_metadata()?;
+        let note = metadata_file
+            .notes
+            .iter_mut()
+            .find(|note| note.id == id)
+            .ok_or_else(|| AppError::note_not_found(id))?;
+
+        note.pinned = pinned;
         let result = note.clone();
         self.save_metadata(&metadata_file)?;
         Ok(result)
@@ -1439,6 +1467,7 @@ impl NoteStore {
                 updated_at: modified,
                 word_count: count_words(&content),
                 preview: preview(&content),
+                pinned: false,
             });
         }
         Ok(())
@@ -1827,6 +1856,61 @@ mod tests {
         store.delete_note(&created.id).expect("delete note");
         assert!(store.read_note(&created.id).is_err());
         assert!(store.list_notes().expect("list after delete").is_empty());
+    }
+
+    #[test]
+    fn pins_notes_to_the_top_and_keeps_pin_across_edits() {
+        let store = test_store("pin");
+        let request = |title: &str, content: &str| SaveNoteRequest {
+            title: title.into(),
+            content: content.into(),
+            category: String::new(),
+        };
+        let older = store
+            .create_note(request("较旧", "older"))
+            .expect("create older note");
+        let newer = store
+            .create_note(request("较新", "newer"))
+            .expect("create newer note");
+
+        let ids = || {
+            store
+                .list_notes()
+                .expect("list notes")
+                .into_iter()
+                .map(|note| note.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(), vec![newer.id.clone(), older.id.clone()]);
+
+        store
+            .set_note_pinned(&older.id, true)
+            .expect("pin older note");
+        assert_eq!(ids(), vec![older.id.clone(), newer.id.clone()]);
+        assert!(is_pinned(&store, &older.id));
+
+        // 编辑、移动分类都不会丢掉置顶状态
+        store
+            .update_note(&older.id, request("较旧-改", "edited"))
+            .expect("update pinned note");
+        store
+            .move_note_to_category(&older.id, "工作")
+            .expect("move pinned note");
+        assert!(is_pinned(&store, &older.id));
+        assert_eq!(ids(), vec![older.id.clone(), newer.id.clone()]);
+
+        // 取消置顶后回到按更新时间排序（刚编辑过的在前）
+        store
+            .set_note_pinned(&older.id, false)
+            .expect("unpin older note");
+        assert!(!is_pinned(&store, &older.id));
+        assert_eq!(ids(), vec![older.id, newer.id]);
+
+        assert!(store.set_note_pinned("missing", true).is_err());
+    }
+
+    fn is_pinned(store: &NoteStore, id: &str) -> bool {
+        store.read_note(id).expect("read note").pinned
     }
 
     #[test]

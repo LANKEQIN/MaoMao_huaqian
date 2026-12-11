@@ -174,7 +174,10 @@
   "noteMenu": {
     "delete": "Delete Note",
     "export": "Export Markdown",
-    "moveToCategory": "Move to category…"
+    "moveToCategory": "Move to category…",
+    "pin": "Pin to top",
+    "pinBadge": "Pinned",
+    "unpin": "Unpin"
   },
   "notepad": {
     "button": {
