@@ -57,6 +57,22 @@
     "unsupportedShortcut": "{{field}} 配置無效",
     "unsupportedShortcutGeneric": "快捷鍵配置無效"
   },
+  "findReplace": {
+    "caseSensitive": "區分大小寫",
+    "close": "關閉查找與替換",
+    "findPlaceholder": "查找",
+    "matchCount": "{{current}} / {{total}}",
+    "next": "下一個匹配項",
+    "noResults": "無結果",
+    "openButton": "查找與替換（Ctrl+F）",
+    "previous": "上一個匹配項",
+    "replace": "替換",
+    "replaceAll": "全部替換",
+    "replacedAll": "已替換 {{count}} 處",
+    "replacedNone": "沒有可替換的內容",
+    "replacePlaceholder": "替換為",
+    "toggleReplace": "替換（Ctrl+H）"
+  },
   "markdown": {
     "copied": "已複製",
     "copy": "複製",

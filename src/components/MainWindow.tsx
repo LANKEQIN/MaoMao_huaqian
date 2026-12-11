@@ -20,6 +20,7 @@ import { MarkdownPreviewPane } from "../features/markdown/MarkdownPreviewPane";
 import { MarkdownOutline } from "../features/markdown/MarkdownOutline";
 import { useMarkdownNavigation } from "../features/markdown/useMarkdownNavigation";
 import { toggleHighlightSelection } from "../features/markdown/highlightSelection";
+import { FindReplaceBar } from "./FindReplaceBar";
 import { showToast } from "./Toast";
 import {
   createScrollSyncMap,
@@ -419,6 +420,14 @@ export function MainWindow({
       setDeleteExiting(false);
       setDeleteConfirm(false);
     }, 150);
+  }, []);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [findFocusToken, setFindFocusToken] = useState(0);
+  const openFindReplace = useCallback((replace: boolean) => {
+    setFindOpen(true);
+    if (replace) setFindReplaceOpen(true);
+    setFindFocusToken((token) => token + 1);
   }, []);
   useEffect(() => {
     if (!deleteConfirm) return;
@@ -1396,11 +1405,19 @@ export function MainWindow({
         event.preventDefault();
         void saveCurrentNote(true);
       }
+      // 拦截 Ctrl+F / Ctrl+H，改用编辑器自带的查找与替换，而不是 WebView 默认的查找条
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+        const openReplace = event.key.toLowerCase() === "h";
+        if (openReplace || event.key.toLowerCase() === "f") {
+          event.preventDefault();
+          if (selectedIdRef.current) openFindReplace(openReplace);
+        }
+      }
     }
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [saveCurrentNote]);
+  }, [saveCurrentNote, openFindReplace]);
 
   useEffect(() => {
     if (!selectedId || saveState !== "dirty") return undefined;
@@ -2326,6 +2343,10 @@ export function MainWindow({
     rememberViewPosition(nextMode);
     setViewMode(nextMode);
   };
+  // 纯预览模式下没有编辑器，打开查找时切到分栏以便定位和替换
+  useEffect(() => {
+    if (findOpen && viewMode === "preview") changeViewMode("split");
+  }, [findOpen, viewMode]);
 
   const scheduleSyncedScroll = useCallback(
     (source: "editor" | "preview") => {
@@ -3353,6 +3374,35 @@ export function MainWindow({
                 </button>
 
                 <button
+                  type="button"
+                  onClick={() => openFindReplace(false)}
+                  disabled={!selectedId}
+                  aria-pressed={findOpen}
+                  aria-label={t("findReplace.openButton", { defaultValue: "查找与替换（Ctrl+F）" })}
+                  title={t("findReplace.openButton", { defaultValue: "查找与替换（Ctrl+F）" })}
+                  className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                    findOpen
+                      ? "text-bamboo bg-bamboo-mist/40 hover:bg-bamboo-mist"
+                      : "text-ink-ghost hover:text-bamboo hover:bg-bamboo-mist/50"
+                  }`}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.5-3.5" />
+                  </svg>
+                </button>
+
+                <button
                   onClick={() => void saveCurrentNote(true)}
                   disabled={!selectedId || saveState === "saving"}
                   className="px-2.5 h-7 flex items-center justify-center rounded-lg text-[11px] text-ink-ghost hover:text-ink-faint hover:bg-paper-warm transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
@@ -3553,6 +3603,18 @@ export function MainWindow({
                         className="flex flex-col min-h-0 shrink-0"
                         style={{ width: viewMode === "split" ? `${splitRatio * 100}%` : "100%" }}
                       >
+                        {findOpen && (
+                          <FindReplaceBar
+                            textareaRef={contentRef}
+                            value={content}
+                            onChange={setContent}
+                            markDirty={markDirty}
+                            replaceOpen={findReplaceOpen}
+                            onReplaceOpenChange={setFindReplaceOpen}
+                            onClose={() => setFindOpen(false)}
+                            focusToken={findFocusToken}
+                          />
+                        )}
                         <div className="flex items-center gap-0.5 px-4 pt-2 pb-1 shrink-0">
                           {toolbarButtons.map((button) => (
                             <button

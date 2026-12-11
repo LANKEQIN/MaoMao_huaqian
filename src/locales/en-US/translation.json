@@ -57,6 +57,22 @@
     "unsupportedShortcut": "{{field}} configuration is invalid",
     "unsupportedShortcutGeneric": "Shortcut configuration is invalid"
   },
+  "findReplace": {
+    "caseSensitive": "Match Case",
+    "close": "Close find and replace",
+    "findPlaceholder": "Find",
+    "matchCount": "{{current}} / {{total}}",
+    "next": "Next match",
+    "noResults": "No results",
+    "openButton": "Find and Replace (Ctrl+F)",
+    "previous": "Previous match",
+    "replace": "Replace",
+    "replaceAll": "Replace All",
+    "replacedAll": "Replaced {{count}} matches",
+    "replacedNone": "Nothing to replace",
+    "replacePlaceholder": "Replace with",
+    "toggleReplace": "Replace (Ctrl+H)"
+  },
   "markdown": {
     "copied": "Copied",
     "copy": "Copy",
