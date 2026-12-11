@@ -120,6 +120,9 @@ pub struct NoteMetadata {
     pub preview: String,
     #[serde(default)]
     pub pinned: bool,
+    /// 笔记标签，只记录在元数据里，不参与文件存储路径
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -136,6 +139,43 @@ pub struct Note {
     pub content: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+const MAX_TAGS_PER_NOTE: usize = 12;
+const MAX_TAG_LENGTH: usize = 24;
+
+/// 去掉首尾空白，丢弃空标签；大小写不同但写法相同的标签只保留第一个
+fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut seen = Vec::new();
+    let mut result = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        let key = tag.to_lowercase();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        result.push(tag.to_string());
+    }
+    result
+}
+
+fn validate_tags(tags: &[String]) -> Result<(), AppError> {
+    if tags.iter().any(|tag| tag.chars().count() > MAX_TAG_LENGTH) {
+        return Err(AppError::new("invalidTags", "单个标签不能超过 24 个字符")
+            .with_detail("reason", "tooLong"));
+    }
+    if tags.len() > MAX_TAGS_PER_NOTE {
+        return Err(
+            AppError::new("invalidTags", "每篇笔记最多 12 个标签").with_detail("reason", "tooMany")
+        );
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -774,6 +814,7 @@ impl NoteStore {
             word_count: metadata.word_count,
             content,
             pinned: metadata.pinned,
+            tags: metadata.tags,
         })
     }
 
@@ -798,6 +839,7 @@ impl NoteStore {
             word_count,
             preview: preview(&request.content),
             pinned: false,
+            tags: Vec::new(),
         };
 
         fs::write(&note_path, &request.content)?;
@@ -815,6 +857,7 @@ impl NoteStore {
             word_count,
             content: request.content,
             pinned: false,
+            tags: Vec::new(),
         })
     }
 
@@ -860,6 +903,7 @@ impl NoteStore {
             word_count: note.word_count,
             content: request.content,
             pinned: note.pinned,
+            tags: note.tags.clone(),
         };
 
         self.save_metadata(&metadata_file)?;
@@ -879,20 +923,31 @@ impl NoteStore {
 
     pub fn delete_note(&self, id: &str) -> Result<(), AppError> {
         self.ensure_storage()?;
-        let mut metadata_file = self.load_metadata()?;
-        let index = metadata_file
-            .notes
-            .iter()
-            .position(|note| note.id == id)
-            .ok_or_else(|| AppError::note_not_found(id))?;
-        let metadata = metadata_file.notes.remove(index);
-        let path = self.note_path_in_category(&metadata.file_name, &metadata.category);
-        if path.exists() {
-            recycle_path(&path)?;
-        }
-        self.save_metadata(&metadata_file)?;
-        let _ = self.delete_note_images(id);
+        self.find_metadata(id)?;
+        self.delete_notes(&[id.to_string()])?;
         Ok(())
+    }
+
+    /// 批量删除笔记（移入回收站）；返回删除的篇数，不存在的 id 直接跳过
+    pub fn delete_notes(&self, ids: &[String]) -> Result<usize, AppError> {
+        self.ensure_storage()?;
+        let metadata_file = self.load_metadata()?;
+        let (removed, kept): (Vec<NoteMetadata>, Vec<NoteMetadata>) = metadata_file
+            .notes
+            .into_iter()
+            .partition(|note| ids.contains(&note.id));
+
+        for metadata in &removed {
+            let path = self.note_path_in_category(&metadata.file_name, &metadata.category);
+            if path.exists() {
+                recycle_path(&path)?;
+            }
+        }
+        self.save_metadata(&MetadataFile { notes: kept })?;
+        for metadata in &removed {
+            let _ = self.delete_note_images(&metadata.id);
+        }
+        Ok(removed.len())
     }
 
     pub fn images_dir(&self, note_id: &str) -> PathBuf {
@@ -1113,31 +1168,42 @@ impl NoteStore {
         new_category: &str,
     ) -> Result<NoteMetadata, AppError> {
         self.ensure_storage()?;
+        let note = self.find_metadata(id)?;
+        if note.category == new_category {
+            return Ok(note);
+        }
+        self.move_notes_to_category(&[id.to_string()], new_category)?;
+        self.find_metadata(id)
+    }
+
+    /// 批量移动笔记到分类；返回实际移动的篇数（已在目标分类或不存在的不计）
+    pub fn move_notes_to_category(
+        &self,
+        ids: &[String],
+        new_category: &str,
+    ) -> Result<usize, AppError> {
+        self.ensure_storage()?;
         let mut metadata_file = self.load_metadata()?;
-        let note = metadata_file
-            .notes
-            .iter_mut()
-            .find(|note| note.id == id)
-            .ok_or_else(|| AppError::note_not_found(id))?;
-
-        let old_category = note.category.clone();
-        if old_category == new_category {
-            return Ok(note.clone());
+        let mut moved = 0;
+        for note in &mut metadata_file.notes {
+            if !ids.contains(&note.id) || note.category == new_category {
+                continue;
+            }
+            let old_path = self.note_path_in_category(&note.file_name, &note.category);
+            let new_path = self.note_path_in_category(&note.file_name, new_category);
+            if let Some(parent) = new_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            if old_path.exists() {
+                fs::rename(&old_path, &new_path)?;
+            }
+            note.category = new_category.to_string();
+            moved += 1;
         }
-
-        let old_path = self.note_path_in_category(&note.file_name, &old_category);
-        let new_path = self.note_path_in_category(&note.file_name, new_category);
-        if let Some(parent) = new_path.parent() {
-            fs::create_dir_all(parent)?;
+        if moved > 0 {
+            self.save_metadata(&metadata_file)?;
         }
-        if old_path.exists() {
-            fs::rename(&old_path, &new_path)?;
-        }
-
-        note.category = new_category.to_string();
-        let result = note.clone();
-        self.save_metadata(&metadata_file)?;
-        Ok(result)
+        Ok(moved)
     }
 
     pub fn set_note_pinned(&self, id: &str, pinned: bool) -> Result<NoteMetadata, AppError> {
@@ -1153,6 +1219,58 @@ impl NoteStore {
         let result = note.clone();
         self.save_metadata(&metadata_file)?;
         Ok(result)
+    }
+
+    /// 替换一篇笔记的全部标签（不改动更新时间，避免笔记在列表里跳动）
+    pub fn set_note_tags(&self, id: &str, tags: &[String]) -> Result<NoteMetadata, AppError> {
+        let tags = normalize_tags(tags);
+        validate_tags(&tags)?;
+        self.ensure_storage()?;
+        let mut metadata_file = self.load_metadata()?;
+        let note = metadata_file
+            .notes
+            .iter_mut()
+            .find(|note| note.id == id)
+            .ok_or_else(|| AppError::note_not_found(id))?;
+
+        note.tags = tags;
+        let result = note.clone();
+        self.save_metadata(&metadata_file)?;
+        Ok(result)
+    }
+
+    /// 给多篇笔记追加标签（已有的不重复添加）；返回有改动的篇数
+    pub fn add_tags_to_notes(&self, ids: &[String], tags: &[String]) -> Result<usize, AppError> {
+        let tags = normalize_tags(tags);
+        validate_tags(&tags)?;
+        self.ensure_storage()?;
+        let mut metadata_file = self.load_metadata()?;
+        let mut changed = 0;
+        for note in &mut metadata_file.notes {
+            if !ids.contains(&note.id) {
+                continue;
+            }
+            let mut merged = note.tags.clone();
+            for tag in &tags {
+                if !note
+                    .tags
+                    .iter()
+                    .any(|existing| existing.to_lowercase() == tag.to_lowercase())
+                {
+                    merged.push(tag.clone());
+                }
+            }
+            // 追加后可能超出单篇上限，同样需要校验
+            validate_tags(&merged)?;
+            if merged != note.tags {
+                note.tags = merged;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.save_metadata(&metadata_file)?;
+        }
+        Ok(changed)
     }
 
     fn default_config(&self) -> AppConfig {
@@ -1468,6 +1586,8 @@ impl NoteStore {
                 word_count: count_words(&content),
                 preview: preview(&content),
                 pinned: false,
+                // 从磁盘重建时无从得知原有标签，只能留空
+                tags: Vec::new(),
             });
         }
         Ok(())
@@ -1911,6 +2031,191 @@ mod tests {
 
     fn is_pinned(store: &NoteStore, id: &str) -> bool {
         store.read_note(id).expect("read note").pinned
+    }
+
+    fn create_in_category(store: &NoteStore, title: &str, category: &str) -> Note {
+        store
+            .create_note(SaveNoteRequest {
+                title: title.into(),
+                content: title.into(),
+                category: category.into(),
+            })
+            .expect("create note")
+    }
+
+    fn tags_of(store: &NoteStore, id: &str) -> Vec<String> {
+        store.read_note(id).expect("read note").tags
+    }
+
+    fn tag_list<S: AsRef<str>>(list: &[S]) -> Vec<String> {
+        list.iter()
+            .map(|tag| {
+                let tag: &str = tag.as_ref();
+                tag.to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sets_tags_and_keeps_them_across_edits_and_moves() {
+        let store = test_store("tags");
+        let note = create_in_category(&store, "带标签", "");
+
+        let updated = store
+            .set_note_tags(
+                &note.id,
+                &tag_list(&["  工作 ", "", "工作", "待办", "待办"]),
+            )
+            .expect("set tags");
+        // 去掉首尾空白，丢弃空项和重复项
+        assert_eq!(updated.tags, tag_list(&["工作", "待办"]));
+        assert_eq!(tags_of(&store, &note.id), tag_list(&["工作", "待办"]));
+
+        // 编辑、移动分类都不会丢掉标签
+        store
+            .update_note(
+                &note.id,
+                SaveNoteRequest {
+                    title: "带标签-改".into(),
+                    content: "改".into(),
+                    category: "工作".into(),
+                },
+            )
+            .expect("update tagged note");
+        store
+            .move_note_to_category(&note.id, "生活")
+            .expect("move tagged note");
+        assert_eq!(tags_of(&store, &note.id), tag_list(&["工作", "待办"]));
+
+        store.set_note_tags(&note.id, &[]).expect("clear tags");
+        assert!(tags_of(&store, &note.id).is_empty());
+
+        assert!(store.set_note_tags("missing", &tag_list(&["x"])).is_err());
+    }
+
+    #[test]
+    fn rejects_tags_over_the_limits() {
+        let store = test_store("tag-limits");
+        let note = create_in_category(&store, "限量", "");
+
+        store
+            .set_note_tags(&note.id, &tag_list(&["标".repeat(24)]))
+            .expect("24 字符的标签可用");
+        assert!(store
+            .set_note_tags(&note.id, &tag_list(&["标".repeat(25)]))
+            .is_err());
+
+        let twelve: Vec<String> = (0..12).map(|i| format!("标签{i}")).collect();
+        store
+            .set_note_tags(&note.id, &tag_list(&twelve))
+            .expect("12 个标签可用");
+        let thirteen: Vec<String> = (0..13).map(|i| format!("标签{i}")).collect();
+        assert!(store.set_note_tags(&note.id, &tag_list(&thirteen)).is_err());
+        // 超限时保持原样
+        assert_eq!(tags_of(&store, &note.id), twelve);
+    }
+
+    #[test]
+    fn adds_tags_to_many_notes_without_duplicates() {
+        let store = test_store("tags-batch-add");
+        let a = create_in_category(&store, "甲", "");
+        let b = create_in_category(&store, "乙", "工作");
+        store
+            .set_note_tags(&a.id, &tag_list(&["待办"]))
+            .expect("seed tag");
+
+        let changed = store
+            .add_tags_to_notes(
+                &[a.id.clone(), b.id.clone(), "missing".into()],
+                &tag_list(&["待办", "工作"]),
+            )
+            .expect("add tags");
+        assert_eq!(changed, 2);
+        assert_eq!(tags_of(&store, &a.id), tag_list(&["待办", "工作"]));
+        assert_eq!(tags_of(&store, &b.id), tag_list(&["待办", "工作"]));
+
+        // 标签已全部存在时不产生改动
+        assert_eq!(
+            store
+                .add_tags_to_notes(&[b.id.clone()], &tag_list(&["工作"]))
+                .expect("add existing tag"),
+            0
+        );
+    }
+
+    #[test]
+    fn deletes_and_moves_many_notes_in_one_pass() {
+        let store = test_store("batch");
+        let a = create_in_category(&store, "甲", "");
+        let b = create_in_category(&store, "乙", "");
+        let c = create_in_category(&store, "丙", "旧分类");
+        store.create_category("新分类").expect("create category");
+
+        // 不存在的 id 跳过，只统计真正移动的笔记
+        let moved = store
+            .move_notes_to_category(&[a.id.clone(), c.id.clone(), "missing".into()], "新分类")
+            .expect("move notes");
+        assert_eq!(moved, 2);
+        assert_eq!(
+            store.read_note(&a.id).expect("read moved note").category,
+            "新分类"
+        );
+        assert!(store
+            .data_dir()
+            .join("notes")
+            .join("新分类")
+            .join(&c.file_name)
+            .exists());
+        // 已在目标分类的不重复移动
+        assert_eq!(
+            store
+                .move_notes_to_category(&[a.id.clone()], "新分类")
+                .expect("move again"),
+            0
+        );
+
+        let deleted = store
+            .delete_notes(&[a.id.clone(), b.id.clone(), "missing".into()])
+            .expect("delete notes");
+        assert_eq!(deleted, 2);
+        let remaining: Vec<String> = store
+            .list_notes()
+            .expect("list notes")
+            .into_iter()
+            .map(|note| note.id)
+            .collect();
+        assert_eq!(remaining, vec![c.id.clone()]);
+        assert!(!store
+            .data_dir()
+            .join("notes")
+            .join("新分类")
+            .join(&a.file_name)
+            .exists());
+    }
+
+    #[test]
+    fn reads_metadata_written_before_tags_existed() {
+        let store = test_store("legacy-tags");
+        let note = create_in_category(&store, "旧数据", "");
+        let path = store.metadata_path();
+        let mut json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("read metadata"))
+                .expect("parse metadata");
+        for entry in json["notes"].as_array_mut().expect("notes array") {
+            entry.as_object_mut().expect("note object").remove("tags");
+        }
+        fs::write(&path, json.to_string()).expect("write legacy metadata");
+
+        let listed = store.list_notes().expect("list notes");
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].tags.is_empty());
+        assert_eq!(
+            store
+                .set_note_tags(&note.id, &tag_list(&["新标签"]))
+                .expect("set tags on legacy note")
+                .tags,
+            tag_list(&["新标签"])
+        );
     }
 
     #[test]

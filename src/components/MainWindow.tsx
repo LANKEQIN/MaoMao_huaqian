@@ -60,20 +60,24 @@ import { BackgroundLayer } from "./BackgroundLayer";
 import { POPUP_VIEWPORT_MARGIN, useViewportPopupPosition } from "./popupPosition";
 import { SlidingButtonGroup } from "./SlidingButtonGroup";
 import {
+  addTagsToNotes,
   createNote,
   createCategory,
   deleteCategory,
   deleteNote,
+  deleteNotes,
   getErrorMessage,
   getFileModifiedTime,
   getNote,
   listCategories,
   listNotes,
   moveNoteCategory,
+  moveNotesToCategory,
   readExternalFile,
   renameCategory,
   saveExternalFile,
   setNotePinned,
+  setNoteTags,
   updateNote,
 } from "../features/notes/api";
 import { cleanUnusedImages, saveImageFromPath } from "../features/images/api";
@@ -101,6 +105,10 @@ import {
   getNoteContextMenuItems,
   type NoteContextMenuAction,
 } from "../features/notes/noteContextMenu";
+import { filterNotesByTag, summarizeTags } from "../features/notes/tags";
+import { pruneSelection, toggleSelectAll, toggleSelection } from "../features/notes/batchSelection";
+import { TagDialog } from "./TagDialog";
+import { BatchActionBar } from "./BatchActionBar";
 import { openNotepadWindow, takeStartupFile, toggleTileWindow } from "../features/windows/api";
 import {
   closeCurrentWindow,
@@ -706,14 +714,20 @@ export function MainWindow({
     [searchHits],
   );
 
+  // 按标签筛选：点击侧栏的标签 chip 切换
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  // 搜索或按标签筛选时，只显示有命中的分类
+  const isFiltering = isSearching || activeTag !== null;
   const filteredNotes = useMemo(() => {
-    if (!isSearching) return notes;
-    if (!searchHits) return filterNotes(notes, trimmedQuery);
-    const byId = new Map(notes.map((note) => [note.id, note]));
+    // 按标签筛选先于搜索生效：搜索只在带该标签的笔记里找
+    const tagNotes = filterNotesByTag(notes, activeTag);
+    if (!isSearching) return tagNotes;
+    if (!searchHits) return filterNotes(tagNotes, trimmedQuery);
+    const byId = new Map(tagNotes.map((note) => [note.id, note]));
     return searchHits
       .map((hit) => byId.get(hit.id))
       .filter((note): note is NoteMetadata => note !== undefined);
-  }, [isSearching, notes, searchHits, trimmedQuery]);
+  }, [activeTag, isSearching, notes, searchHits, trimmedQuery]);
 
   // AI 优化历史自动清理：启动时检查一次，之后每 6 小时检查（应用常驻托盘时也能按期执行）
   useEffect(() => {
@@ -730,12 +744,49 @@ export function MainWindow({
   }, []);
 
   const categoryGroups = useMemo(
-    // 搜索时只显示有命中的分类
-    () => groupNotesByCategory(filteredNotes, isSearching ? [] : categories, categoryOrder),
-    [filteredNotes, categories, isSearching, categoryOrder],
+    // 搜索或按标签筛选时只显示有命中的分类
+    () => groupNotesByCategory(filteredNotes, isFiltering ? [] : categories, categoryOrder),
+    [filteredNotes, categories, isFiltering, categoryOrder],
   );
   const categoryGroupsRef = useRef(categoryGroups);
   categoryGroupsRef.current = categoryGroups;
+
+  // ── 标签：侧栏按标签筛选 ──
+  const allTags = useMemo(() => summarizeTags(notes), [notes]);
+  // 带该标签的笔记都没了（删除 / 改标签）时自动取消筛选
+  useEffect(() => {
+    if (activeTag && !allTags.some((tag) => tag.name === activeTag)) setActiveTag(null);
+  }, [activeTag, allTags]);
+
+  // ── 批量管理：点击笔记改为勾选，可批量移动分类 / 加标签 / 删除 ──
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  // 标签弹窗：编辑单篇笔记的标签，或给选中的笔记追加标签
+  const [tagDialog, setTagDialog] = useState<
+    { mode: "edit"; noteId: string } | { mode: "add" } | null
+  >(null);
+  // 被删除的笔记自动移出选中集合
+  useEffect(() => {
+    setSelectedIds((current) =>
+      pruneSelection(
+        current,
+        notes.map((note) => note.id),
+      ),
+    );
+  }, [notes]);
+  // 批量模式下按 Esc 退出
+  useEffect(() => {
+    if (!batchMode) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !tagDialog) {
+        setBatchMode(false);
+        setSelectedIds(new Set());
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [batchMode, tagDialog]);
 
   const renderHighlighted = (text: string) =>
     highlightTerms.length === 0
@@ -766,6 +817,49 @@ export function MainWindow({
         <path d="M12 17v5" />
         <path d="M9 3h6l-.75 6.5 3.75 3v2H6v-2l3.75-3L9 3z" />
       </svg>
+    ) : null;
+
+  // 笔记卡片上的标签小胶囊
+  const renderTagChips = (note: NoteMetadata) =>
+    note.tags.length > 0 ? (
+      <div className="flex flex-wrap gap-1 mt-1">
+        {note.tags.map((tag) => (
+          <span
+            key={tag}
+            className="px-1.5 rounded-full text-[9.5px] leading-[16px] text-bamboo bg-bamboo-mist/70"
+          >
+            {tag}
+          </span>
+        ))}
+      </div>
+    ) : null;
+
+  // 批量模式下每行左侧的勾选圈
+  const renderBatchCheck = (note: NoteMetadata) =>
+    batchMode ? (
+      <span
+        className={`absolute left-1.5 top-[18px] w-[14px] h-[14px] rounded-full border flex items-center justify-center ${
+          selectedIds.has(note.id)
+            ? "bg-bamboo border-bamboo text-cloud"
+            : "border-ink-ghost/50 bg-cloud/70"
+        }`}
+      >
+        {selectedIds.has(note.id) && (
+          <svg
+            width="9"
+            height="9"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        )}
+      </span>
     ) : null;
 
   // 打字时输入框优先响应：预览渲染与字数/字节统计使用延迟值，
@@ -1670,6 +1764,8 @@ export function MainWindow({
   const handleOpenNoteMenu = (event: MouseEvent<HTMLElement>, noteId: string) => {
     event.preventDefault();
     event.stopPropagation();
+    // 批量模式下右键不弹单篇菜单，避免对"选中的一批"之外的笔记误操作
+    if (batchMode) return;
 
     setNoteMenuClosing(false);
     setHoveredId(noteId);
@@ -1712,6 +1808,12 @@ export function MainWindow({
       return;
     }
 
+    if (action === "tags") {
+      setNoteMenuClosing(true);
+      setTagDialog({ mode: "edit", noteId: note.id });
+      return;
+    }
+
     if (action === "move") {
       setNoteMenuMode("move");
       return;
@@ -1735,6 +1837,89 @@ export function MainWindow({
     try {
       await moveNoteCategory(noteId, targetCategory);
       await refreshNotes();
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    }
+  };
+
+  const exitBatchMode = () => {
+    setBatchMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const handleBatchMove = async (category: string) => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    setBatchBusy(true);
+    try {
+      // 先保存当前笔记的修改，避免移动后自动保存按旧分类路径写入
+      if (!(await saveCurrentNote())) return;
+      const moved = await moveNotesToCategory(ids, category);
+      await refreshNotes();
+      showToast(
+        t("batch.moved", { count: moved, defaultValue: "已移动 {{count}} 篇笔记" }),
+        "info",
+      );
+      exitBatchMode();
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchDelete = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        t("batch.confirmDelete", {
+          count: ids.length,
+          defaultValue: "删除选中的 {{count}} 篇笔记？笔记会移入回收站。",
+        }),
+      )
+    ) {
+      return;
+    }
+    setBatchBusy(true);
+    try {
+      // 冲掉尚未落盘的自动保存，避免删除后还有一次针对已删笔记的写入
+      if (!(await saveCurrentNote())) return;
+      const deleted = await deleteNotes(ids);
+      // 当前打开的笔记若被删除，由 notes-changed 监听切换到列表里的第一篇
+      await refreshNotes();
+      showToast(
+        t("batch.deleted", { count: deleted, defaultValue: "已删除 {{count}} 篇笔记" }),
+        "info",
+      );
+      exitBatchMode();
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchAddTags = async (tags: string[]) => {
+    try {
+      const changed = await addTagsToNotes([...selectedIds], tags);
+      await refreshNotes();
+      setTagDialog(null);
+      exitBatchMode();
+      showToast(
+        t("batch.tagged", { count: changed, defaultValue: "已为 {{count}} 篇笔记添加标签" }),
+        "info",
+      );
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    }
+  };
+
+  const handleSaveNoteTags = async (noteId: string, tags: string[]) => {
+    try {
+      await setNoteTags(noteId, tags);
+      await refreshNotes();
+      setTagDialog(null);
     } catch (error) {
       showToast(getErrorMessage(error));
     }
@@ -1780,7 +1965,7 @@ export function MainWindow({
   );
 
   const beginNotePointer = (event: ReactPointerEvent, note: NoteMetadata) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || batchMode) return;
     pendingDragRef.current = {
       kind: "note",
       id: note.id,
@@ -1793,8 +1978,8 @@ export function MainWindow({
   };
 
   const beginCategoryPointer = (event: ReactPointerEvent, category: string) => {
-    // 搜索时只显示部分分类，此时排序会丢失隐藏分类的位置，故禁用
-    if (event.button !== 0 || isSearching) return;
+    // 搜索或按标签筛选时只显示部分分类，此时排序会丢失隐藏分类的位置，故禁用
+    if (event.button !== 0 || isFiltering) return;
     pendingDragRef.current = {
       kind: "category",
       id: category,
@@ -2721,70 +2906,171 @@ export function MainWindow({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between px-5 pb-1.5 shrink-0">
-                <span className="text-[10px] text-ink-ghost font-mono tracking-wider uppercase">
-                  {t("common.noteCount", {
-                    count: filteredNotes.length,
-                    defaultValue: "{{count}} 篇笔记",
-                  })}
-                  {externalFiles.length > 0
-                    ? ` · ${t("common.externalFileCount", {
-                        count: externalFiles.length,
-                        defaultValue: "{{count}} 个外部文件",
-                      })}`
-                    : ""}
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setClassifyOpen(true)}
-                    disabled={notes.length === 0}
-                    className="flex items-center gap-0.5 text-[10.5px] text-bamboo/70 hover:text-bamboo transition-colors cursor-pointer whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed"
-                    title={t("ai.classify.buttonTitle", {
-                      defaultValue: "让 AI 根据笔记内容整理分类",
-                    })}
-                  >
-                    <svg
-                      width="11"
-                      height="11"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
-                    </svg>
-                    {t("ai.classify.button", { defaultValue: "AI 整理" })}
-                  </button>
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      if (showCategoryInput && categoryInputValue.trim()) {
-                        void handleCreateCategory();
-                        return;
-                      }
-                      setShowCategoryInput(true);
-                    }}
-                    className="text-[10px] text-ink-ghost hover:text-bamboo transition-colors cursor-pointer"
-                    title={t("main.category.new", { defaultValue: "新建分类" })}
-                  >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    >
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </button>
+              {batchMode ? (
+                <div className="px-3 pb-2 shrink-0">
+                  <BatchActionBar
+                    selectedCount={selectedIds.size}
+                    allSelected={
+                      filteredNotes.length > 0 &&
+                      filteredNotes.every((note) => selectedIds.has(note.id))
+                    }
+                    categories={categories}
+                    busy={batchBusy}
+                    onSelectAllToggle={() =>
+                      setSelectedIds((current) =>
+                        toggleSelectAll(
+                          current,
+                          filteredNotes.map((note) => note.id),
+                        ),
+                      )
+                    }
+                    onMoveTo={(category) => void handleBatchMove(category)}
+                    onAddTags={() => setTagDialog({ mode: "add" })}
+                    onDelete={() => void handleBatchDelete()}
+                    onDone={exitBatchMode}
+                  />
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center justify-between px-5 pb-1.5 shrink-0">
+                  <span className="text-[10px] text-ink-ghost font-mono tracking-wider uppercase">
+                    {t("common.noteCount", {
+                      count: filteredNotes.length,
+                      defaultValue: "{{count}} 篇笔记",
+                    })}
+                    {externalFiles.length > 0
+                      ? ` · ${t("common.externalFileCount", {
+                          count: externalFiles.length,
+                          defaultValue: "{{count}} 个外部文件",
+                        })}`
+                      : ""}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setBatchMode(true)}
+                      disabled={notes.length === 0}
+                      className="flex items-center gap-0.5 text-[10.5px] text-bamboo/70 hover:text-bamboo transition-colors cursor-pointer whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed"
+                      title={t("batch.startTitle", {
+                        defaultValue: "多选笔记，批量移动、加标签或删除",
+                      })}
+                    >
+                      <svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="4" />
+                        <polyline points="8 12 11 15 16 9" />
+                      </svg>
+                      {t("batch.start", { defaultValue: "多选" })}
+                    </button>
+                    <button
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setClassifyOpen(true)}
+                      disabled={notes.length === 0}
+                      className="flex items-center gap-0.5 text-[10.5px] text-bamboo/70 hover:text-bamboo transition-colors cursor-pointer whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed"
+                      title={t("ai.classify.buttonTitle", {
+                        defaultValue: "让 AI 根据笔记内容整理分类",
+                      })}
+                    >
+                      <svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+                      </svg>
+                      {t("ai.classify.button", { defaultValue: "AI 整理" })}
+                    </button>
+                    <button
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (showCategoryInput && categoryInputValue.trim()) {
+                          void handleCreateCategory();
+                          return;
+                        }
+                        setShowCategoryInput(true);
+                      }}
+                      className="text-[10px] text-ink-ghost hover:text-bamboo transition-colors cursor-pointer"
+                      title={t("main.category.new", { defaultValue: "新建分类" })}
+                    >
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      >
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!batchMode && allTags.length > 0 && (
+                <div className="px-3 pb-2 shrink-0">
+                  <div className="flex items-center justify-between mb-1 px-0.5">
+                    <span className="text-[10px] text-ink-ghost font-mono tracking-wider uppercase">
+                      {t("tags.title", { defaultValue: "标签" })}
+                    </span>
+                    {activeTag && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setActiveTag(null)}
+                        className="text-[10px] text-bamboo hover:text-bamboo-light transition-colors cursor-pointer"
+                      >
+                        {t("tags.clearFilter", { defaultValue: "清除筛选" })}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1 max-h-[76px] overflow-y-auto">
+                    {allTags.map((tag) => {
+                      const isActive = tag.name === activeTag;
+                      return (
+                        <button
+                          key={tag.name}
+                          type="button"
+                          title={t("tags.filterHint", {
+                            defaultValue: "只显示带此标签的笔记，再点一次取消",
+                          })}
+                          onClick={() => setActiveTag(isActive ? null : tag.name)}
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-bamboo text-cloud"
+                              : "text-bamboo bg-bamboo-mist/70 hover:bg-bamboo/20"
+                          }`}
+                        >
+                          {tag.name}
+                          <span
+                            className={`ml-1 font-mono text-[9px] tabular-nums ${
+                              isActive ? "text-cloud/70" : "text-bamboo/50"
+                            }`}
+                          >
+                            {tag.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {showCategoryInput && (
                 <div className="px-3 pb-2 shrink-0">
@@ -2921,27 +3207,35 @@ export function MainWindow({
                           }`}
                         >
                           {group.notes.map((note) => {
-                            const isSelected = note.id === selectedId;
+                            const isSelected = !batchMode && note.id === selectedId;
                             const isHovered = note.id === hoveredId;
+                            const batchChecked = batchMode && selectedIds.has(note.id);
                             return (
                               <div
                                 key={note.id}
                                 onPointerDown={(e) => beginNotePointer(e, note)}
                                 onClick={() => {
                                   if (consumeDragClick()) return;
+                                  if (batchMode) {
+                                    setSelectedIds((current) => toggleSelection(current, note.id));
+                                    return;
+                                  }
                                   void handleSelectNote(note.id);
                                 }}
                                 onContextMenu={(event) => handleOpenNoteMenu(event, note.id)}
                                 onMouseEnter={() => setHoveredId(note.id)}
                                 onMouseLeave={() => setHoveredId(null)}
-                                className={`w-full text-left rounded-xl px-3 py-2.5 transition-all duration-[600ms] cursor-pointer group relative ${
+                                className={`w-full text-left rounded-xl ${batchMode ? "pl-8 pr-3" : "px-3"} py-2.5 transition-all duration-[600ms] cursor-pointer group relative ${
                                   isSelected
                                     ? "bg-bamboo-mist/70"
-                                    : isHovered
-                                      ? "bg-paper-warm/70"
-                                      : "bg-transparent"
+                                    : batchChecked
+                                      ? "bg-bamboo/12"
+                                      : isHovered
+                                        ? "bg-paper-warm/70"
+                                        : "bg-transparent"
                                 }`}
                               >
+                                {renderBatchCheck(note)}
                                 <div
                                   className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-bamboo/60 transition-all duration-[600ms] ${
                                     isSelected ? "h-5 opacity-100" : "h-0 opacity-0"
@@ -2953,7 +3247,6 @@ export function MainWindow({
                                       isSelected ? "text-bamboo" : "text-ink-soft"
                                     }`}
                                   >
-                                    {renderPinBadge(note)}
                                     {renderPinBadge(note)}
                                     {renderHighlighted(getDisplayTitle(note, t))}
                                   </span>
@@ -2979,6 +3272,7 @@ export function MainWindow({
                                     })}
                                   </span>
                                 </div>
+                                {renderTagChips(note)}
                               </div>
                             );
                           })}
@@ -2987,7 +3281,7 @@ export function MainWindow({
                     }
 
                     // 搜索时自动展开所有分类，避免命中结果被折叠
-                    const isCollapsed = !isSearching && collapsedCategories.has(group.category);
+                    const isCollapsed = !isFiltering && collapsedCategories.has(group.category);
 
                     const dropLine =
                       categoryDropTarget?.name === group.category
@@ -3019,7 +3313,7 @@ export function MainWindow({
                                 : "bg-bamboo/8 border border-bamboo/15 rounded-b-none"
                           }`}
                           title={
-                            isSearching
+                            isFiltering
                               ? undefined
                               : t("main.category.dragHint", {
                                   defaultValue: "按住拖动可调整文件夹顺序",
@@ -3139,8 +3433,9 @@ export function MainWindow({
                               </div>
                             ) : (
                               group.notes.map((note) => {
-                                const isSelected = note.id === selectedId;
+                                const isSelected = !batchMode && note.id === selectedId;
                                 const isHovered = note.id === hoveredId;
+                                const batchChecked = batchMode && selectedIds.has(note.id);
 
                                 return (
                                   <div
@@ -3148,20 +3443,29 @@ export function MainWindow({
                                     onPointerDown={(e) => beginNotePointer(e, note)}
                                     onClick={() => {
                                       if (consumeDragClick()) return;
+                                      if (batchMode) {
+                                        setSelectedIds((current) =>
+                                          toggleSelection(current, note.id),
+                                        );
+                                        return;
+                                      }
                                       void handleSelectNote(note.id);
                                     }}
                                     onContextMenu={(event) => handleOpenNoteMenu(event, note.id)}
                                     onMouseEnter={() => setHoveredId(note.id)}
                                     onMouseLeave={() => setHoveredId(null)}
-                                    className={`w-full text-left rounded-lg mx-1 px-2.5 py-2 transition-all duration-[600ms] cursor-pointer group relative ${
+                                    className={`w-full text-left rounded-lg mx-1 ${batchMode ? "pl-8 pr-2.5" : "px-2.5"} py-2 transition-all duration-[600ms] cursor-pointer group relative ${
                                       isSelected
                                         ? "bg-bamboo-mist/70"
-                                        : isHovered
-                                          ? "bg-paper-warm/70"
-                                          : "bg-transparent"
+                                        : batchChecked
+                                          ? "bg-bamboo/12"
+                                          : isHovered
+                                            ? "bg-paper-warm/70"
+                                            : "bg-transparent"
                                     }`}
                                     style={{ width: "calc(100% - 8px)" }}
                                   >
+                                    {renderBatchCheck(note)}
                                     <div
                                       className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-bamboo/60 transition-all duration-[600ms] ${
                                         isSelected ? "h-5 opacity-100" : "h-0 opacity-0"
@@ -3174,6 +3478,7 @@ export function MainWindow({
                                           isSelected ? "text-bamboo" : "text-ink-soft"
                                         }`}
                                       >
+                                        {renderPinBadge(note)}
                                         {renderHighlighted(getDisplayTitle(note, t))}
                                       </span>
                                       <span className="text-[10px] text-ink-ghost font-mono tabular-nums shrink-0">
@@ -3200,6 +3505,7 @@ export function MainWindow({
                                         })}
                                       </span>
                                     </div>
+                                    {renderTagChips(note)}
                                   </div>
                                 );
                               })
@@ -3831,6 +4137,31 @@ export function MainWindow({
         onApplied={handleClassifyApplied}
         onOpenAiSettings={openAiSettings}
       />
+      {tagDialog && (
+        <TagDialog
+          title={
+            tagDialog.mode === "edit"
+              ? t("tags.editTitle", { defaultValue: "编辑标签" })
+              : t("tags.addTitle", {
+                  count: selectedIds.size,
+                  defaultValue: "为 {{count}} 篇笔记添加标签",
+                })
+          }
+          initialTags={
+            tagDialog.mode === "edit"
+              ? (notes.find((note) => note.id === tagDialog.noteId)?.tags ?? [])
+              : []
+          }
+          existingTags={allTags.map((tag) => tag.name)}
+          mode={tagDialog.mode}
+          onConfirm={(tags) =>
+            tagDialog.mode === "edit"
+              ? handleSaveNoteTags(tagDialog.noteId, tags)
+              : handleBatchAddTags(tags)
+          }
+          onClose={() => setTagDialog(null)}
+        />
+      )}
       {noteMenu && noteMenuTarget && (
         <div
           ref={noteMenuRef}

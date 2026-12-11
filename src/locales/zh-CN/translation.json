@@ -187,12 +187,39 @@
       "settings": "设置"
     }
   },
+  "batch": {
+    "addTags": "添加标签…",
+    "confirmDelete": "删除选中的 {{count}} 篇笔记？笔记会移入回收站。",
+    "delete": "删除",
+    "deselectAll": "全不选",
+    "done": "完成",
+    "moved": "已移动 {{count}} 篇笔记",
+    "moveTitle": "移动到分类",
+    "moveToCategory": "移动到分类…",
+    "selectAll": "全选",
+    "selectedCount": "已选 {{count}} 篇",
+    "start": "多选",
+    "startTitle": "多选笔记，批量移动、加标签或删除",
+    "tagged": "已为 {{count}} 篇笔记添加标签"
+  },
+  "tags": {
+    "addTitle": "为 {{count}} 篇笔记添加标签",
+    "clearFilter": "清除筛选",
+    "editTitle": "编辑标签",
+    "existing": "点击已有的标签可直接添加",
+    "filterHint": "只显示带此标签的笔记，再点一次取消",
+    "inputPlaceholder": "输入标签，用逗号分隔…",
+    "title": "标签",
+    "tooLong": "单个标签不能超过 24 个字符",
+    "tooMany": "每篇笔记最多 12 个标签"
+  },
   "noteMenu": {
     "delete": "删除笔记",
     "export": "导出 Markdown",
     "moveToCategory": "移动到分类…",
     "pin": "置顶笔记",
     "pinBadge": "已置顶",
+    "tags": "编辑标签…",
     "unpin": "取消置顶"
   },
   "notepad": {

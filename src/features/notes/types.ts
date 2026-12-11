@@ -9,6 +9,8 @@ export interface NoteMetadata {
   preview: string;
   /** 置顶笔记：在其所属分类内始终排在最前 */
   pinned: boolean;
+  /** 标签：跨分类整理笔记用，只存在元数据里 */
+  tags: string[];
 }
 
 export interface Note extends Omit<NoteMetadata, "preview"> {

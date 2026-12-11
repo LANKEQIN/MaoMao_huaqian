@@ -1,4 +1,4 @@
-//! 笔记全文检索：匹配标题、分类与完整正文（不区分大小写）。
+//! 笔记全文检索：匹配标题、分类、标签与完整正文（不区分大小写）。
 //! 多个关键词用空格分隔，需全部命中；结果附带命中位置附近的正文片段。
 
 use crate::services::notes::{default_store, AppError};
@@ -71,9 +71,10 @@ pub fn notes_search(query: String) -> Result<Vec<SearchHit>, AppError> {
             .unwrap_or_default();
         let title_lower = meta.title.to_lowercase();
         let haystack = format!(
-            "{}\n{}\n{}",
+            "{}\n{}\n{}\n{}",
             title_lower,
             meta.category.to_lowercase(),
+            meta.tags.join(" ").to_lowercase(),
             content.to_lowercase()
         );
         if !terms.iter().all(|term| haystack.contains(term.as_str())) {

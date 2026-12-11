@@ -153,6 +153,44 @@ fn notes_set_pinned(app: AppHandle, id: String, pinned: bool) -> Result<NoteMeta
 }
 
 #[tauri::command]
+fn notes_set_tags(app: AppHandle, id: String, tags: Vec<String>) -> Result<NoteMetadata, AppError> {
+    let result = default_store()?.set_note_tags(&id, &tags)?;
+    let _ = app.emit("notes-changed", ());
+    Ok(result)
+}
+
+#[tauri::command]
+fn notes_add_tags(app: AppHandle, ids: Vec<String>, tags: Vec<String>) -> Result<usize, AppError> {
+    let changed = default_store()?.add_tags_to_notes(&ids, &tags)?;
+    if changed > 0 {
+        let _ = app.emit("notes-changed", ());
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
+fn notes_delete_batch(app: AppHandle, ids: Vec<String>) -> Result<usize, AppError> {
+    let deleted = default_store()?.delete_notes(&ids)?;
+    if deleted > 0 {
+        let _ = app.emit("notes-changed", ());
+    }
+    Ok(deleted)
+}
+
+#[tauri::command]
+fn notes_move_category_batch(
+    app: AppHandle,
+    ids: Vec<String>,
+    category: String,
+) -> Result<usize, AppError> {
+    let moved = default_store()?.move_notes_to_category(&ids, &category)?;
+    if moved > 0 {
+        let _ = app.emit("notes-changed", ());
+    }
+    Ok(moved)
+}
+
+#[tauri::command]
 fn images_save(request: tauri::ipc::Request<'_>) -> Result<String, AppError> {
     // 前端以 raw payload 直传图片字节流（noteId / 扩展名走 headers），
     // 避免二进制经 JSON 数字数组序列化的巨大内存与耗时开销
@@ -477,6 +515,10 @@ pub fn run() {
             notes_export_markdown,
             notes_move_category,
             notes_set_pinned,
+            notes_set_tags,
+            notes_add_tags,
+            notes_delete_batch,
+            notes_move_category_batch,
             read_external_file,
             save_external_file,
             get_file_modified_time,

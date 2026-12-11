@@ -37,6 +37,7 @@ export function metadataFromNote(note: Note): NoteMetadata {
     wordCount: note.wordCount,
     preview: buildPreview(note.content),
     pinned: note.pinned,
+    tags: note.tags,
   };
 }
 
@@ -108,7 +109,13 @@ export function filterNotes(notes: NoteMetadata[], query: string): NoteMetadata[
   if (!normalized) return notes;
 
   return notes.filter((note) => {
-    const haystack = [note.title, note.preview, note.fileName, getDisplayTitle(note)]
+    const haystack = [
+      note.title,
+      note.preview,
+      note.fileName,
+      note.tags.join(" "),
+      getDisplayTitle(note),
+    ]
       .join(" ")
       .toLowerCase();
     return haystack.includes(normalized);

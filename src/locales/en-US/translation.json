@@ -187,12 +187,39 @@
       "settings": "Settings"
     }
   },
+  "batch": {
+    "addTags": "Add tags…",
+    "confirmDelete": "Delete the {{count}} selected note(s)? They will be moved to the recycle bin.",
+    "delete": "Delete",
+    "deselectAll": "Deselect all",
+    "done": "Done",
+    "moved": "Moved {{count}} note(s)",
+    "moveTitle": "Move to category",
+    "moveToCategory": "Move to category…",
+    "selectAll": "Select all",
+    "selectedCount": "{{count}} selected",
+    "start": "Select",
+    "startTitle": "Select notes to move, tag or delete in bulk",
+    "tagged": "Tagged {{count}} note(s)"
+  },
+  "tags": {
+    "addTitle": "Add tags to {{count}} note(s)",
+    "clearFilter": "Clear filter",
+    "editTitle": "Edit tags",
+    "existing": "Click an existing tag to add it",
+    "filterHint": "Show only notes with this tag; click again to cancel",
+    "inputPlaceholder": "Enter tags, separated by commas…",
+    "title": "Tags",
+    "tooLong": "A tag cannot exceed 24 characters",
+    "tooMany": "A note can have at most 12 tags"
+  },
   "noteMenu": {
     "delete": "Delete Note",
     "export": "Export Markdown",
     "moveToCategory": "Move to category…",
     "pin": "Pin to top",
     "pinBadge": "Pinned",
+    "tags": "Edit tags…",
     "unpin": "Unpin"
   },
   "notepad": {

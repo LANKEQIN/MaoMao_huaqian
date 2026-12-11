@@ -51,6 +51,25 @@ export function setNotePinned(id: string, pinned: boolean): Promise<NoteMetadata
   return invoke("notes_set_pinned", { id, pinned });
 }
 
+export function setNoteTags(id: string, tags: string[]): Promise<NoteMetadata> {
+  return invoke("notes_set_tags", { id, tags });
+}
+
+/** 给多篇笔记追加标签，返回有改动的篇数 */
+export function addTagsToNotes(ids: string[], tags: string[]): Promise<number> {
+  return invoke("notes_add_tags", { ids, tags });
+}
+
+/** 批量删除笔记（移入回收站），返回删除的篇数 */
+export function deleteNotes(ids: string[]): Promise<number> {
+  return invoke("notes_delete_batch", { ids });
+}
+
+/** 批量移动到分类（空字符串表示移出分类），返回移动的篇数 */
+export function moveNotesToCategory(ids: string[], category: string): Promise<number> {
+  return invoke("notes_move_category_batch", { ids, category });
+}
+
 export function listCategories(): Promise<string[]> {
   return invoke("categories_list");
 }
@@ -179,6 +198,10 @@ function getLocalizedAppErrorMessage(
     }
     case "desktopConfig":
       return translate("errors.desktopConfig", { defaultValue: "桌面配置更新失败" });
+    case "invalidTags":
+      return appError.details.reason === "tooLong"
+        ? translate("tags.tooLong", { defaultValue: "单个标签不能超过 24 个字符" })
+        : translate("tags.tooMany", { defaultValue: "每篇笔记最多 12 个标签" });
     case "noPool":
       return translate("errors.noPool", { defaultValue: "便签窗口池尚未初始化" });
     default:

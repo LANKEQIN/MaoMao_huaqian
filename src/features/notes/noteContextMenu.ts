@@ -1,6 +1,6 @@
 import { t, type TFunction } from "i18next";
 
-export type NoteContextMenuAction = "pin" | "export" | "move" | "delete";
+export type NoteContextMenuAction = "pin" | "tags" | "export" | "move" | "delete";
 
 export interface NoteContextMenuItem {
   action: NoteContextMenuAction;
@@ -19,6 +19,10 @@ export function getNoteContextMenuItems(
       label: pinned
         ? translate("noteMenu.unpin", { defaultValue: "取消置顶" })
         : translate("noteMenu.pin", { defaultValue: "置顶笔记" }),
+    },
+    {
+      action: "tags",
+      label: translate("noteMenu.tags", { defaultValue: "编辑标签…" }),
     },
     {
       action: "export",

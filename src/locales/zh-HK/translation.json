@@ -187,12 +187,39 @@
       "settings": "設定"
     }
   },
+  "batch": {
+    "addTags": "新增標籤…",
+    "confirmDelete": "刪除選中的 {{count}} 篇筆記？筆記會移入回收桶。",
+    "delete": "刪除",
+    "deselectAll": "全不選",
+    "done": "完成",
+    "moved": "已移動 {{count}} 篇筆記",
+    "moveTitle": "移至分類",
+    "moveToCategory": "移至分類…",
+    "selectAll": "全選",
+    "selectedCount": "已選 {{count}} 篇",
+    "start": "多選",
+    "startTitle": "多選筆記，批次移動、加標籤或刪除",
+    "tagged": "已為 {{count}} 篇筆記新增標籤"
+  },
+  "tags": {
+    "addTitle": "為 {{count}} 篇筆記新增標籤",
+    "clearFilter": "清除篩選",
+    "editTitle": "編輯標籤",
+    "existing": "點擊已有的標籤可直接新增",
+    "filterHint": "只顯示帶此標籤的筆記，再點一次取消",
+    "inputPlaceholder": "輸入標籤，用逗號分隔…",
+    "title": "標籤",
+    "tooLong": "單個標籤不能超過 24 個字元",
+    "tooMany": "每篇筆記最多 12 個標籤"
+  },
   "noteMenu": {
     "delete": "刪除筆記",
     "export": "匯出 Markdown",
     "moveToCategory": "移至分類…",
     "pin": "置頂筆記",
     "pinBadge": "已置頂",
+    "tags": "編輯標籤…",
     "unpin": "取消置頂"
   },
   "notepad": {

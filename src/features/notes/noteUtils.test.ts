@@ -6,8 +6,9 @@ import {
   filterNotes,
   getDisplayTitle,
   groupNotesByCategory,
+  metadataFromNote,
 } from "./noteUtils";
-import type { NoteMetadata } from "./types";
+import type { Note, NoteMetadata } from "./types";
 
 const notes: NoteMetadata[] = [
   {
@@ -20,6 +21,7 @@ const notes: NoteMetadata[] = [
     wordCount: 20,
     preview: "关于月亮与六便士",
     pinned: false,
+    tags: ["读书"],
   },
   {
     id: "2",
@@ -31,6 +33,7 @@ const notes: NoteMetadata[] = [
     wordCount: 12,
     preview: "周末采购清单",
     pinned: false,
+    tags: [],
   },
 ];
 
@@ -48,7 +51,7 @@ describe("note utilities", () => {
     expect(countNoteChars(content)).toBe(11);
   });
 
-  it("filters notes by title, preview, or file name without case sensitivity", () => {
+  it("filters notes by title, preview, file name, or tag without case sensitivity", () => {
     expect(filterNotes(notes, "读书").map((note) => note.id)).toEqual(["1"]);
     expect(filterNotes(notes, "采购").map((note) => note.id)).toEqual(["2"]);
     expect(filterNotes(notes, "2.MD").map((note) => note.id)).toEqual(["2"]);
@@ -97,5 +100,20 @@ describe("note utilities", () => {
       action: "pin",
       label: "取消置顶",
     });
+  });
+
+  it("offers tag editing from the context menu", () => {
+    expect(getNoteContextMenuItems()[1]).toEqual({ action: "tags", label: "编辑标签…" });
+  });
+
+  it("carries tags over when deriving metadata from a saved note", () => {
+    const note: Note = {
+      ...notes[0],
+      fileName: "1.md",
+      content: "正文",
+      tags: ["读书", "待办"],
+    };
+
+    expect(metadataFromNote(note).tags).toEqual(["读书", "待办"]);
   });
 });

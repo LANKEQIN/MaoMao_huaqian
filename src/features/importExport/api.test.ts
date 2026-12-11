@@ -34,6 +34,7 @@ describe("importExport api", () => {
       wordCount: 4,
       content: "# 标题\n正文",
       pinned: false,
+      tags: [],
     });
 
     const note = await importMarkdownNote();
